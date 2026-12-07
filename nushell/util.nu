@@ -183,6 +183,13 @@ export def workspace-home []: nothing -> string {
   (workbench-config).workspaces-root | path dirname | path basename
 }
 
+# Only a directory directly under the workspaces root may be removed. The
+# workbench home and extra workspaces lose just their Zellij session.
+export def removable-workspace [name: string]: nothing -> bool {
+  let root = ((workbench-config).workspaces-root | path expand)
+  (workspace-dir $name | path expand | path dirname) == $root
+}
+
 export def workspace-dir [name: string]: nothing -> path {
   let root = (workbench-config).workspaces-root
   let extras = (extra-workspaces)
@@ -1086,8 +1093,8 @@ def print-workspace-contents [
   usage?: table
 ]: nothing -> nothing {
   let dir = (workspace-dir $name)
-  if $name == (workspace-home) {
-    print $"  (ansi cyan)($name)(ansi reset)(size-suffix (usage-total $usage)) (ansi yellow)[meta: repo preserved; only the Zellij session is removed](ansi reset)"
+  if not (removable-workspace $name) {
+    print $"  (ansi cyan)($name)(ansi reset)(size-suffix (usage-total $usage)) (ansi yellow)[outside the workspaces root: directory preserved; only the Zellij session is removed](ansi reset)"
     let saved = (read-session-name $dir)
     if $saved != null {
       print $"    (ansi magenta)Zellij session: ($saved)(ansi reset)"

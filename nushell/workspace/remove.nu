@@ -20,8 +20,8 @@ export def --env remove-workspaces [
     return
   }
 
-  # Step out of a doomed directory. The workbench root is never removed.
-  let removed = ($targets | where {|t| $t != (workspace-home)})
+  # Step out of a doomed directory.
+  let removed = ($targets | where {|t| removable-workspace $t })
   let current = (try-infer-workspace)
   if $current != null and ($current in $removed) {
     cd (workspace-dir (workspace-home))
@@ -31,7 +31,7 @@ export def --env remove-workspaces [
     let dir = (workspace-dir $name)
     # The file lives inside the directory about to go.
     let saved = (read-session-name $dir)
-    if $name == (workspace-home) {
+    if not (removable-workspace $name) {
       remove-session-name $dir
       let note = if $saved != null {
         if $trash { zellij-kill-session $saved } else { zellij-delete-session $saved }
@@ -40,7 +40,7 @@ export def --env remove-workspaces [
       } else {
         "no Zellij session"
       }
-      print $"(ansi yellow)($name): repo preserved; ($note)(ansi reset)"
+      print $"(ansi yellow)($name): directory preserved; ($note)(ansi reset)"
       continue
     }
     if $trash {
