@@ -190,6 +190,17 @@ export def removable-workspace [name: string]: nothing -> bool {
   (workspace-dir $name | path expand | path dirname) == $root
 }
 
+# home: the workbench repo. extra: a directory from extra-workspace-dirs.
+export def workspace-kind [name: string]: nothing -> string {
+  if $name == (workspace-home) {
+    "home"
+  } else if $name in (extra-workspaces) {
+    "extra"
+  } else {
+    "workspace"
+  }
+}
+
 export def workspace-dir [name: string]: nothing -> path {
   let root = (workbench-config).workspaces-root
   let extras = (extra-workspaces)
