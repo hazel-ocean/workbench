@@ -10,9 +10,9 @@ export def --env remove-workspaces [
 ]: nothing -> nothing {
   let verb = if $trash { "trash" } else { "delete" }
   let targets = if $force {
-    select-workspaces $query --multi --show-size --prompt $"Workspaces to ($verb):"
+    select-workspaces $query --multi --color-state --show-size --prompt $"Workspaces to ($verb):"
   } else {
-    select-workspaces $query --multi --confirm --list-contents --show-size --prompt $"Workspaces to ($verb):"
+    select-workspaces $query --multi --color-state --confirm --list-contents --show-size --prompt $"Workspaces to ($verb):"
   }
 
   if ($targets | is-empty) {
@@ -27,16 +27,17 @@ export def --env remove-workspaces [
     cd (workspace-dir (workspace-home))
   }
 
+  let sessions = (zellij-sessions)
   for name in $targets {
     let dir = (workspace-dir $name)
-    # The file lives inside the directory about to go.
-    let saved = (read-session-name $dir)
+    # Read before removal: the session file lives inside the directory.
+    let session = (workspace-entry $name --sessions $sessions).session
     if not (removable-workspace $name) {
       remove-session-name $dir
-      let note = if $saved != null {
-        if $trash { zellij-kill-session $saved } else { zellij-delete-session $saved }
+      let note = if $session != null {
+        if $trash { zellij-kill-session $session } else { zellij-delete-session $session }
         let did = if $trash { "killed" } else { "deleted" }
-        $"Zellij session '($saved)' ($did)"
+        $"Zellij session '($session)' ($did)"
       } else {
         "no Zellij session"
       }
@@ -51,8 +52,8 @@ export def --env remove-workspaces [
       print $"(ansi red)deleted ($name)(ansi reset)"
     }
     # Trash keeps the session resurrectable, to match the recoverable directory.
-    if $saved != null {
-      if $trash { zellij-kill-session $saved } else { zellij-delete-session $saved }
+    if $session != null {
+      if $trash { zellij-kill-session $session } else { zellij-delete-session $session }
     }
   }
 }

@@ -1,7 +1,7 @@
 const UTIL = path self | path dirname | path dirname | path join "util.nu"
 use $UTIL *
 
-# cd into a workspace and attach to its saved Zellij session
+# cd into a workspace and attach to its Zellij session
 #
 # The picker also offers orphan Zellij sessions, which attach without a cd.
 #
@@ -11,27 +11,25 @@ use $UTIL *
 export def --env main [
   name?: string   # Workspace name or partial; omit to choose interactively
 ]: nothing -> nothing {
-  let sel = (select-workspaces $name --prompt "Attach to:" --color-state --with-orphans)
+  let sel = (select-sessions $name --prompt "Attach to:")
   if ($sel | is-empty) {
     print "Nothing selected."
     return
   }
-  let name = ($sel | first)
+  let target = ($sel | first)
   # See `restore-cwd`.
   let root = (workspace-dir (workspace-home))
   let origin = $env.PWD
-  if $name not-in (workspace-names) {
-    zellij-attach-existing $name
+  if $target.workspace == null {
+    zellij-attach-existing $target.session
     cd $root
     restore-cwd $origin
     return
   }
-  let dir = (workspace-dir $name)
-  cd $dir
-  let saved = (read-session-name $dir)
-  if $saved != null {
-    zellij-attach $dir $saved
+  cd $target.dir
+  if $target.session != null {
+    zellij-attach $target.dir $target.session
     cd $root
-    restore-cwd $dir
+    restore-cwd $target.dir
   }
 }

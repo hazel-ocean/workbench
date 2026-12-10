@@ -1,7 +1,7 @@
 const UTIL = path self | path dirname | path dirname | path join "util.nu"
 use $UTIL *
 
-# Summarize a workspace: name, path, saved Zellij session, repos, and metadata
+# Summarize a workspace: name, path, Zellij session, repos, and metadata
 #
 # `metadata` is the `.workspace.meta.<format>` file at the workspace root, in
 # any format nushell parses. It is absent when there is no file, so use
@@ -29,13 +29,13 @@ export def main [
     $sel | first
   }
   let dir = (workspace-dir $name)
-  let saved = (read-session-name $dir)
+  let entry = (workspace-entry $name)
   let metadata = (linkify (workspace-metadata $dir))
   {
     workspace: $name
     path: $dir
-    session: $saved
-    state: (if ($saved | is-not-empty) { session-state $saved (zellij-sessions) })
+    session: $entry.session
+    state: $entry.state
     ...(if $metadata != null { { metadata: $metadata } })
     repos: (repo-summaries $name)
   }

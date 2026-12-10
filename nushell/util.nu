@@ -543,19 +543,87 @@ export def zellij-sessions []: nothing -> table {
   | sort-by --ignore-case name
 }
 
-export def claimed-sessions []: nothing -> list<string> {
-  workspace-names
-  | each {|n| read-session-name (workspace-dir $n) }
-  | compact
-}
-
-# Zellij sessions owned by no workspace.
-export def orphan-sessions [
+# One entry per name, unifying a workspace, its saved session file and its live
+# Zellij session:
+#
+#   workspace, dir   null for a session that no workspace claims (an orphan)
+#   saved            the `.zellij_session` name; null when there is no file
+#   live             the Zellij session row; null when Zellij has none
+#   session          the name to act on: `saved`, else `live.name`
+#   state            "active", "exited", "offline" (saved but not in Zellij),
+#                    or null (no session at all)
+#
+# A workspace claims its saved session. With no saved file, it claims a live
+# session of its own name.
+export def session-entries [
   --sessions: table   # Precomputed `zellij-sessions`; omit to fetch fresh
 ]: nothing -> table {
-  let all = ($sessions | default (zellij-sessions))
-  let claimed = (claimed-sessions)
-  $all | where name not-in $claimed
+  let sessions = ($sessions | default (zellij-sessions))
+  let owned = (workspace-names | each {|n|
+    let dir = (workspace-dir $n)
+    let saved = (read-session-name $dir)
+    let live = ($sessions | where name == ($saved | default $n) | get 0?)
+    {
+      name: $n
+      workspace: $n
+      dir: $dir
+      saved: $saved
+      live: $live
+      session: ($saved | default ($live | get --optional name))
+      state: (if $live != null { $live.state } else if $saved != null { "offline" })
+    }
+  })
+  let claimed = ($owned | each {|e| $e.live | get --optional name } | compact)
+  let orphans = ($sessions | where name not-in $claimed | each {|s|
+    {
+      name: $s.name
+      workspace: null
+      dir: null
+      saved: null
+      live: $s
+      session: $s.name
+      state: $s.state
+    }
+  })
+  $owned ++ $orphans | sort-by --ignore-case name
+}
+
+# A workspace that claims its live session by name alone has no session file.
+export def paint-entry [
+  entry: record   # A `session-entries` row
+  text: string    # The string to color
+  home: string    # `workspace-home`
+]: nothing -> string {
+  if $entry.workspace != null and $entry.saved == null and $entry.live != null {
+    $"(ansi yellow)($text)(ansi reset) \(session file missing\)"
+  } else {
+    paint-state $text $entry.state ($entry.name == $home)
+  }
+}
+
+export def workspace-entry [
+  name: string        # Workspace name
+  --sessions: table   # Precomputed `zellij-sessions`; omit to fetch fresh
+]: nothing -> record {
+  session-entries --sessions $sessions | where workspace == $name | first
+}
+
+def session-line [entry: record]: nothing -> oneof<string, nothing> {
+  if $entry.session == null { return null }
+  let note = (if $entry.saved == null { " (session file missing)" } else { "" })
+  $"    (ansi magenta)Zellij session: ($entry.session)(ansi reset)($note)"
+}
+
+export def entry-label [
+  entry: record   # A `session-entries` row
+  home: string    # `workspace-home`
+]: nothing -> string {
+  let text = (paint-entry $entry $entry.name $home)
+  if $entry.workspace == null {
+    $"($text) (ansi dark_gray)\(orphan\)(ansi reset)"
+  } else {
+    $text
+  }
 }
 
 # $env.ZELLIJ_SESSION_NAME goes stale after a rename in the Zellij UI. The
@@ -589,18 +657,9 @@ export def ghostty-set-title [title: string]: nothing -> nothing {
   }
 }
 
-# "active", "exited", or "offline" when Zellij has no session of that name.
-export def session-state [
-  saved: string    # A workspace's saved session name
-  sessions: table  # Rows from `zellij-sessions`
-]: nothing -> string {
-  let match = ($sessions | where name == $saved)
-  if ($match | is-empty) { "offline" } else { $match | first | get state }
-}
-
 export def paint-state [
   text: string                       # The string to color
-  state: oneof<string, nothing>      # A `session-state` value, or null for no session
+  state: oneof<string, nothing>      # A `session-entries` state
   is_home: bool                      # Whether this is the meta workbench workspace
 ]: nothing -> string {
   let color = match $state {
@@ -1104,12 +1163,10 @@ def print-workspace-contents [
   usage?: table
 ]: nothing -> nothing {
   let dir = (workspace-dir $name)
+  let session = (session-line (workspace-entry $name))
   if not (removable-workspace $name) {
     print $"  (ansi cyan)($name)(ansi reset)(size-suffix (usage-total $usage)) (ansi yellow)[outside the workspaces root: directory preserved; only the Zellij session is removed](ansi reset)"
-    let saved = (read-session-name $dir)
-    if $saved != null {
-      print $"    (ansi magenta)Zellij session: ($saved)(ansi reset)"
-    }
+    if $session != null { print $session }
     return
   }
   let repos = (repo-summaries $name)
@@ -1124,10 +1181,7 @@ def print-workspace-contents [
     $" (ansi red)[($in | str join '; ')](ansi reset)"
   })
   print $"  (ansi cyan)($name)(ansi reset)(size-suffix (usage-total $usage))($note)"
-  let saved = (read-session-name $dir)
-  if $saved != null {
-    print $"    (ansi magenta)Zellij session: ($saved)(ansi reset)"
-  }
+  if $session != null { print $session }
   let entries = (ls --all $dir | sort-by name)
   if ($entries | is-empty) {
     print $"    (ansi dark_gray)\(empty\)(ansi reset)"
@@ -1149,23 +1203,16 @@ def print-workspace-contents [
 
 # An exact name or a unique substring resolves without a picker. A query that
 # matches nothing opens the picker over everything.
-#
-# --list-contents assumes every selection is a workspace, so it cannot be used
-# with --with-orphans.
 export def select-workspaces [
   query?: string                        # Name or partial; omit to pick from all
   --multi (-m)                          # Allow selecting several; off → single
   --confirm                             # Require a yes/no gate after selection
   --list-contents                       # Print each selection's contents first
   --color-state                         # Color picker entries by their Zellij session state
-  --with-orphans                        # Also offer orphan Zellij sessions as candidates
   --show-size                           # Show each workspace's size after its name
   --prompt (-p): string = "Workspace:"  # Picker title + confirm/contents header
 ]: nothing -> list<string> {
-  let ws_names = (workspace-names)
-  let sessions = (if $color_state or $with_orphans { zellij-sessions } else { [] })
-  let orphans = (if $with_orphans { orphan-sessions --sessions $sessions } else { [] })
-  let all = (($ws_names ++ ($orphans | get name)) | sort --ignore-case)
+  let all = (workspace-names | sort --ignore-case)
   if ($all | is-empty) {
     error make --unspanned {
       msg: "No workspaces found."
@@ -1179,7 +1226,7 @@ export def select-workspaces [
   let direct = ($query != null) and (($matches | length) == 1)
 
   let usage = if $show_size and (tool-installed "dua") {
-    workspace-usage ($candidates | where $it in $ws_names)
+    workspace-usage $candidates
   } else {
     {}
   }
@@ -1188,22 +1235,18 @@ export def select-workspaces [
     $matches
   } else {
     let home = (workspace-home)
+    let entries = (if $color_state { session-entries | where workspace != null } else { [] })
     let items = ($candidates | each {|n|
-      let label = if not $color_state {
-        $n
-      } else if $n in $ws_names {
-        let saved = (read-session-name (workspace-dir $n))
-        let state = (if ($saved | is-not-empty) { session-state $saved $sessions })
-        paint-state $n $state ($n == $home)
+      let label = if $color_state {
+        entry-label ($entries | where name == $n | first) $home
       } else {
-        let state = ($orphans | where name == $n | get 0?.state)
-        $"(paint-state $n $state false) (ansi dark_gray)\(orphan\)(ansi reset)"
+        $n
       }
       { name: $n, label: $"($label)(size-suffix (usage-total ($usage | get --optional $n)))" }
     })
     let disp = {|it| $it.label }
     if $multi {
-      $items | input list --multi --fuzzy --display $disp $prompt | each {|it| $it.name }
+      $items | input list --multi --fuzzy --display $disp $prompt | default [] | each {|it| $it.name }
     } else {
       let one = ($items | input list --fuzzy --display $disp $prompt)
       if $one == null { [] } else { [$one.name] }
@@ -1259,55 +1302,67 @@ export def select-workspace [choose: bool]: nothing -> string {
   }
 }
 
-# `dir` and `workspace` are null for an orphan session.
-export def select-zellij-target [choose: bool]: nothing -> record {
-  if not $choose {
-    let name = (select-workspace false)
-    let dir = (workspace-dir $name)
-    return {
-      session: (read-session-name $dir | default $name)
-      dir: $dir
-      workspace: $name
+# Picks `session-entries` rows, so a workspace and an orphan session of the same
+# name stay distinct. Matching follows `select-workspaces`.
+export def select-sessions [
+  query?: string                      # Name or partial; omit to pick from all
+  --multi (-m)                        # Allow selecting several; off → single
+  --active-only                       # Offer only entries with an active Zellij session
+  --prompt (-p): string = "Session:"  # Picker title
+]: nothing -> table {
+  let every = (session-entries)
+  let pool = if $active_only { $every | where state == "active" } else { $every }
+  if ($pool | is-empty) {
+    if $active_only {
+      error make --unspanned {
+        msg: "No active Zellij sessions."
+        code: "workspace::no_active_sessions"
+      }
+    }
+    error make --unspanned {
+      msg: "No workspaces or Zellij sessions found."
+      code: "workspace::no_workspaces"
     }
   }
 
-  let sessions = (zellij-sessions)
-  let home = (workspace-home)
-  let ws_items = (workspace-names | each {|n|
-    let saved = (read-session-name (workspace-dir $n))
-    let state = (if ($saved | is-not-empty) { session-state $saved $sessions })
-    {
-      name: $n
-      session: ($saved | default $n)
-      dir: (workspace-dir $n)
-      workspace: $n
-      label: (paint-state $n $state ($n == $home))
-    }
-  })
-  let orphan_items = (orphan-sessions --sessions $sessions | each {|s|
-    {
-      name: $s.name
-      session: $s.name
-      dir: null
-      workspace: null
-      label: $"(paint-state $s.name $s.state false) (ansi dark_gray)\(orphan\)(ansi reset)"
-    }
-  })
+  let matches = if $query == null {
+    []
+  } else if $query in ($pool | get name) {
+    $pool | where name == $query
+  } else {
+    $pool | where {|e| $e.name | str contains --ignore-case $query }
+  }
+  if ($matches | length) == 1 {
+    return $matches
+  }
 
-  let picked = ($ws_items ++ $orphan_items
-    | sort-by --ignore-case name
-    | input list --fuzzy --display {|it| $it.label } "Session:")
-  if $picked == null {
+  let home = (workspace-home)
+  let items = (if ($matches | is-empty) { $pool } else { $matches }
+    | insert label {|e| entry-label $e $home })
+  let disp = {|it| $it.label }
+  let picked = if $multi {
+    $items | input list --multi --fuzzy --display $disp $prompt | default []
+  } else {
+    let one = ($items | input list --fuzzy --display $disp $prompt)
+    if $one == null { [] } else { [$one] }
+  }
+  $picked | reject --optional label
+}
+
+# A `session-entries` row: the current workspace's, or a picked one.
+export def select-zellij-target [choose: bool]: nothing -> record {
+  if not $choose {
+    let name = (select-workspace false)
+    return (workspace-entry $name)
+  }
+  let picked = (select-sessions)
+  if ($picked | is-empty) {
     error make --unspanned {
       msg: "Nothing selected."
       code: "workspace::nothing_selected"
     }
   }
-  {
-    session: $picked.session
-    dir: $picked.dir
-    workspace: $picked.workspace
-  }
+  $picked | first
 }
 
 export def target-repos [

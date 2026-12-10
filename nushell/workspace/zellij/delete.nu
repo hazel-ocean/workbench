@@ -1,26 +1,33 @@
 const UTIL = path self | path dirname | path dirname | path dirname | path join "util.nu"
 use $UTIL *
 
-# Forget a workspace's saved Zellij session, optionally deleting the session too
+# Forget workspaces' saved Zellij sessions, optionally deleting the sessions too
 #
-#   workspace zellij delete        # current workspace
-#   workspace zellij delete -c     # pick one
+# The picker also offers orphan Zellij sessions.
+#
+#   workspace zellij delete ABC-123   # exact
+#   workspace zellij delete api       # substring; multi-select if ambiguous
+#   workspace zellij delete           # pick from all
 export def main [
-  --choose (-c)             # Pick a workspace or orphan session interactively
+  query?: string   # Workspace or session name or partial; omit to choose interactively
 ]: nothing -> nothing {
-  let target = (select-zellij-target $choose)
-  let session = $target.session
-  if $target.dir != null {
-    let saved = (read-session-name $target.dir)
-    remove-session-name $target.dir
-    if $saved != null { print $"(ansi yellow)forgot saved session '($saved)'(ansi reset)" }
+  let targets = (select-sessions $query --multi --prompt "Sessions to delete:")
+  if ($targets | is-empty) {
+    print "Nothing selected."
+    return
   }
-  if (zellij-session-exists $session) {
-    if (confirm-prompt $"Delete Zellij session '($session)' entirely?") {
-      zellij-delete-session $session
-      print $"(ansi red)deleted Zellij session '($session)'(ansi reset)"
+  for t in $targets {
+    if $t.saved != null {
+      remove-session-name $t.dir
+      print $"(ansi yellow)forgot saved session '($t.saved)'(ansi reset)"
     }
-  } else {
-    print $"No Zellij session '($session)' to delete."
+    if $t.live == null {
+      print $"No Zellij session '($t.session | default $t.name)' to delete."
+      continue
+    }
+    if (confirm-prompt $"Delete Zellij session '($t.live.name)' entirely?") {
+      zellij-delete-session $t.live.name
+      print $"(ansi red)deleted Zellij session '($t.live.name)'(ansi reset)"
+    }
   }
 }

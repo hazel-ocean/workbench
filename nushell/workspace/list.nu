@@ -9,30 +9,17 @@ const KIND_ORDER = {home: 0, extra: 1, workspace: 2, orphan: 3}
 # `workspace delete` and `workspace trash` remove. Zellij sessions owned by
 # no workspace appear as orphan rows. See `workspace info` for metadata.
 export def main []: nothing -> table {
-  let sessions = (zellij-sessions)
   let home = (workspace-home)
-  let rows = (workspace-names | par-each {|name|
-    let dir = (workspace-dir $name)
-    let saved = (read-session-name $dir)
-    let state = (if ($saved | is-not-empty) { session-state $saved $sessions })
+  session-entries
+  | par-each {|e|
     {
-      kind: (workspace-kind $name)
-      state: $state
-      key: $name
-      workspace: $name
-      zellij: (if ($saved | is-not-empty) { paint-state $saved $state ($name == $home) })
+      kind: (if $e.workspace == null { "orphan" } else { workspace-kind $e.name })
+      state: $e.state
+      key: $e.name
+      workspace: $e.workspace
+      zellij: (if $e.session != null { paint-entry $e $e.session $home })
     }
-  })
-  let orphans = (orphan-sessions --sessions $sessions | each {|s|
-    {
-      kind: "orphan"
-      state: $s.state
-      key: $s.name
-      workspace: null
-      zellij: (paint-state $s.name $s.state false)
-    }
-  })
-  $rows ++ $orphans
+  }
   | insert rank {|r| $KIND_ORDER | get $r.kind }
   | sort-by --ignore-case rank key
   | reject rank key

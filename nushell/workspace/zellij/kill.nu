@@ -1,19 +1,23 @@
 const UTIL = path self | path dirname | path dirname | path dirname | path join "util.nu"
 use $UTIL *
 
-# Kill a workspace's running Zellij session, leaving it resurrectable
+# Kill workspaces' running Zellij sessions, leaving them resurrectable
 #
-#   workspace zellij kill        # current workspace
-#   workspace zellij kill -c     # pick one
+# The picker offers only active sessions, orphans included.
+#
+#   workspace zellij kill ABC-123   # exact
+#   workspace zellij kill api       # substring; multi-select if ambiguous
+#   workspace zellij kill           # pick from all
 export def main [
-  --choose (-c)             # Pick a workspace or orphan session interactively
+  query?: string   # Workspace or session name or partial; omit to choose interactively
 ]: nothing -> nothing {
-  let target = (select-zellij-target $choose)
-  let session = $target.session
-  if (zellij-session-exists $session) {
-    zellij-kill-session $session
-    print $"(ansi yellow)killed Zellij session '($session)' \(resurrectable\)(ansi reset)"
-  } else {
-    print $"No Zellij session '($session)' to kill."
+  let targets = (select-sessions $query --multi --active-only --prompt "Sessions to kill:")
+  if ($targets | is-empty) {
+    print "Nothing selected."
+    return
+  }
+  for t in $targets {
+    zellij-kill-session $t.live.name
+    print $"(ansi yellow)killed Zellij session '($t.live.name)' \(resurrectable\)(ansi reset)"
   }
 }

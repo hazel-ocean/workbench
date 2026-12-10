@@ -12,15 +12,10 @@ export def --env main [
   # See `restore-cwd`.
   let root = (workspace-dir (workspace-home))
   let origin = $env.PWD
-  if $target.dir == null {
+  if $target.workspace == null {
     zellij-attach-existing $target.session
-    cd $root
-    restore-cwd $origin
-    return
-  }
-  let saved = (read-session-name $target.dir)
-  if $saved != null {
-    zellij-attach $target.dir $saved
+  } else if $target.session != null {
+    zellij-attach $target.dir $target.session
   } else {
     zellij-attach $target.dir $target.workspace --prompt
   }
