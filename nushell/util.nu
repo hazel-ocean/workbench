@@ -1165,7 +1165,7 @@ def print-workspace-contents [
   let dir = (workspace-dir $name)
   let session = (session-line (workspace-entry $name))
   if not (removable-workspace $name) {
-    print $"  (ansi cyan)($name)(ansi reset)(size-suffix (usage-total $usage)) (ansi yellow)[outside the workspaces root: directory preserved; only the Zellij session is removed](ansi reset)"
+    print $"  (ansi cyan)($name)(ansi reset)(size-suffix (usage-total $usage)) (ansi yellow)[Only the Zellij session will be removed](ansi reset)"
     if $session != null { print $session }
     return
   }
