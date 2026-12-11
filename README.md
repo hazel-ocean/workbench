@@ -143,7 +143,10 @@ The copy is verbatim, file mode included.
 - An existing file that differs asks before it is overwritten.
 
 `workspace clone` does the same after each clone that has files in the store.
-It skips this when stdin is no terminal, so a scripted clone never blocks.
+
+Without a terminal, a prompt never blocks. The `non-interactive` table in the
+config decides whether it copies, and an overwrite or a copy that is not
+gitignored always answers no.
 
 ## Configuration
 
@@ -159,6 +162,7 @@ Every key is optional, and a missing file means every default.
 |`extra-workspace-dirs`|`[]`           |Extra workspaces                |
 |`new.clone`           |`[]`           |Repos `workspace new` clones    |
 |`new.template`        |unset          |Files `workspace new` offers    |
+|`non-interactive.*`   |see below      |Prompt answers without a terminal|
 
 A path may start with `~`. A relative path resolves against the workbench repo
 root. An unknown key or a value of the wrong type is an error. The file is read
@@ -175,14 +179,25 @@ Without a `default-github-org`, qualify every repo as `<org>/<repo>`.
 Running it on an existing workspace adds what is missing.
 
 - It offers each file in the `new.template` directory for the workspace root,
-  with the same tree and prompt as `workspace secrets copy`. Without a terminal,
-  it skips the template. A copy gains the owner's write bit, since a
-  template in the Nix store is read-only.
+  with the same tree and prompt as `workspace secrets copy`. A copy gains the
+  owner's write bit, since a template in the Nix store is read-only.
 - It clones the repos you name, then asks about each repo in `new.clone`
   (Enter clones). It does not ask about a repo already in the workspace or one
-  you named, so a ref you give for a `new.clone` repo wins. Without a terminal,
-  it skips `new.clone`.
+  you named, so a ref you give for a `new.clone` repo wins.
 - An extra workspace gets neither, only the repos you name.
+
+Without a terminal, there is nobody to answer a prompt. Each key in the
+`non-interactive` table is `"accept"` or `"deny"`, and sets the answer for one
+kind of prompt:
+
+|Key                         |Default   |Prompt                                 |
+|----------------------------|----------|---------------------------------------|
+|`non-interactive.secrets`   |`"deny"`  |Copy a store file into a fresh clone   |
+|`non-interactive.template`  |`"deny"`  |Copy a `new.template` file             |
+|`non-interactive.clone`     |`"deny"`  |Clone a `new.clone` repo               |
+|`non-interactive.submodules`|`"accept"`|Initialize a fresh clone's submodules  |
+
+With a terminal, every prompt still asks.
 
 Set `WORKBENCH_CONFIG` to read a different file for one command:
 
@@ -195,6 +210,9 @@ only for what's checked out. Blobs that exist solely in history (an accidentally
 committed snapshot, say) are never downloaded; anything the working tree needs
 is. Reading historical file contents lazily fetches over the network, so `git
 log -p` and `git blame` on old revisions need connectivity.
+
+After each clone, `workspace clone` offers to initialize any submodules (Enter
+initializes them). Submodules are blobless unless `--full` is given.
 
 Pass `--full` to `workspace clone` or `workspace new` for a complete clone. To
 promote an existing one in place, drop both config keys before refetching;

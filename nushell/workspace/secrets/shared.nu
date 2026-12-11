@@ -51,9 +51,10 @@ export def secret-files [repo: path]: nothing -> table {
 }
 
 export def copy-secrets [
-  files: table                                 # Rows from `store-files`
+  files: table               # Rows from `store-files`
   --heading: string = "Secrets in the store:"
-  --writable                                   # Passed to `offer-file`
+  --writable                 # Passed to `offer-file`
+  --accept-non-interactive   # Passed to `offer-file`
 ]: nothing -> table {
   if ($files | is-empty) { return [] }
   print $"(ansi purple_bold)($heading)(ansi reset)"
@@ -66,7 +67,12 @@ export def copy-secrets [
     | each {|line| print $line }
     | ignore
   }
-  $files | each {|f| offer-file $f --writable=$writable }
+  $files
+  | each {|f|
+      (offer-file $f
+        --writable=$writable
+        --accept-non-interactive=$accept_non_interactive)
+    }
 }
 
 # Each path is a list of segments. Order follows the input.
@@ -94,20 +100,20 @@ def tree-lines [prefix: string]: list<list<string>> -> list<string> {
   | flatten
 }
 
-# Silent without a terminal, so a scripted clone never blocks.
 export def offer-secrets [repo: path]: nothing -> nothing {
-  if not (is-terminal --stdin) { return }
   let files = (secret-files $repo)
   if ($files | is-empty) { return }
-  let rows = (copy-secrets $files)
+  let accept = (workbench-config).non-interactive.secrets
+  let rows = (copy-secrets $files --accept-non-interactive=$accept)
   if ($rows | is-not-empty) { print ($rows | table) }
 }
 
 # Asks what to do with one file, then copies it. A file already in place
 # with the same content, or one git tracks, is settled without a prompt.
 export def offer-file [
-  file: record    # A row from `store-files`
-  --writable      # Add the owner's write bit, as a Nix store source is read-only
+  file: record               # A row from `store-files`
+  --writable                 # Add the owner's write bit for a read-only source
+  --accept-non-interactive   # Without a terminal, copy instead of skipping
 ]: nothing -> record {
   let into = ($file.root | path basename)
   let row = {
@@ -124,7 +130,7 @@ export def offer-file [
   print $"(ansi dark_gray)($file.source)(ansi reset)"
   mut rel = $file.rel
   loop {
-    match (prompt-action $"($into)/($rel)") {
+    match (prompt-action $"($into)/($rel)" $accept_non_interactive) {
       "copy" => { break }
       "print" => { show-file $file.source }
       "rename" => {
@@ -171,7 +177,15 @@ def settled-row [row: record, file: record]: nothing -> oneof<record, nothing> {
 }
 
 # One key, no Enter needed. Enter alone copies.
-def prompt-action [label: string]: nothing -> string {
+def prompt-action [
+  label: string
+  accept_non_interactive: bool
+]: nothing -> string {
+  if not (is-terminal --stdin) {
+    let key = if $accept_non_interactive { "y" } else { "n" }
+    print $"Copy ($label)? \(Y/p/r/n\) > ($key) \(no terminal to ask\)"
+    return (if $accept_non_interactive { "copy" } else { "skip" })
+  }
   mut action = ""
   while $action == "" {
     print --no-newline $"Copy ($label)? \(Y/p/r/n\) > "

@@ -32,5 +32,6 @@ export def main [
       help: $"Looked in (secrets-root) for: ($looked)."
     }
   }
-  copy-secrets $files
+  let accept = (workbench-config).non-interactive.secrets
+  copy-secrets $files --accept-non-interactive=$accept
 }

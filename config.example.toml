@@ -7,3 +7,10 @@ default-github-org = "acme"
 # [new]
 # clone = ["acme/shared-config"]
 # template = "/absolute/path/to/template"
+
+# Prompt answers without a terminal: "accept" or "deny".
+# [non-interactive]
+# secrets = "deny"
+# template = "deny"
+# clone = "deny"
+# submodules = "accept"

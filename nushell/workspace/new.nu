@@ -58,11 +58,10 @@ def repo-dest [spec: string]: nothing -> string {
 }
 
 def offer-clone [spec: string]: nothing -> bool {
-  if not (is-terminal --stdin) {
-    print $"(ansi yellow)skip clone ($spec) \(no terminal to ask\)(ansi reset)"
-    return false
-  }
-  confirm-prompt --default-yes $"Clone ($spec)?"
+  let accept = (workbench-config).non-interactive.clone
+  (confirm-prompt $"Clone ($spec)?"
+    --default-yes
+    --accept-non-interactive=$accept)
 }
 
 def offer-template [dir: path, template: oneof<path, nothing>]: nothing -> nothing {
@@ -74,11 +73,11 @@ def offer-template [dir: path, template: oneof<path, nothing>]: nothing -> nothi
       help: $"Fix or remove new.template in ((workbench-config-file))."
     }
   }
-  if not (is-terminal --stdin) {
-    print $"(ansi yellow)skip template \(no terminal to ask\)(ansi reset)"
-    return
-  }
   # A template from the Nix store is read-only.
-  let rows = (copy-secrets (store-files $template $dir) --heading "Template files:" --writable)
+  let accept = (workbench-config).non-interactive.template
+  let rows = (copy-secrets (store-files $template $dir)
+    --heading "Template files:"
+    --writable
+    --accept-non-interactive=$accept)
   if ($rows | is-not-empty) { print ($rows | table) }
 }

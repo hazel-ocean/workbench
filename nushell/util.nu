@@ -14,6 +14,20 @@ const CONFIG_TYPES = {
     clone: [list<string> list<any>]
     template: [string]
   }
+  non-interactive: {
+    secrets: [string]
+    template: [string]
+    clone: [string]
+    submodules: [string]
+  }
+}
+
+# Without a terminal, each category answers its prompts with this.
+const NON_INTERACTIVE_DEFAULTS = {
+  secrets: "deny"
+  template: "deny"
+  clone: "deny"
+  submodules: "accept"
 }
 
 export def workbench-config-file []: nothing -> path {
@@ -57,7 +71,27 @@ export def workbench-config []: nothing -> record {
         | if $in == null { null } else { resolve-config-path $in }
       )
     }
+    non-interactive: (
+      non-interactive-answers ($raw.non-interactive? | default {}) $file
+    )
   }
+}
+
+# `accept` reads as true.
+def non-interactive-answers [raw: record, file: path]: nothing -> record {
+  let answers = ($NON_INTERACTIVE_DEFAULTS | merge $raw)
+  let bad = ($answers
+    | transpose key value
+    | where value not-in [accept deny])
+  if ($bad | is-not-empty) {
+    let first = ($bad | first)
+    error make --unspanned {
+      msg: $"Key 'non-interactive.($first.key)' in '($file)' is '($first.value)'."
+      code: "workspace::invalid_config_value"
+      help: "Use \"accept\" or \"deny\"."
+    }
+  }
+  $answers | update cells {|value| $value == "accept" }
 }
 
 def read-config [file: path]: nothing -> record {
@@ -312,12 +346,20 @@ export def prompt-session-name [
   $entered
 }
 
+# Without a terminal, a run never blocks: it answers no unless the caller
+# passes --accept-non-interactive.
 export def confirm-prompt [
   message: string
-  --default-yes   # Enter answers yes
+  --default-yes              # Enter answers yes
+  --accept-non-interactive   # Without a terminal, answer yes
 ]: nothing -> bool {
   let hint = if $default_yes { "(Y/n)" } else { "(y/N)" }
   print --no-newline $"($message) ($hint) > "
+  if not (is-terminal --stdin) {
+    let key = if $accept_non_interactive { "y" } else { "n" }
+    print $"($key) \(no terminal to ask\)"
+    return $accept_non_interactive
+  }
   let key = ((input listen --types [key]).code? | default "" | str lowercase)
   print $key  # `input listen` does not echo
   if $default_yes { $key in [enter y] } else { $key == "y" }

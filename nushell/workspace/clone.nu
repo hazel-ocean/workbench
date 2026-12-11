@@ -5,8 +5,9 @@ use secrets/shared.nu *
 # Clone repos into a workspace via `gh`
 #
 # A bare repo name uses the config's default-github-org. Clones are shallow
-# (90 days) and blobless unless --full is given. When the secrets store holds
-# files for a repo, a prompt offers to copy each one.
+# (90 days) and blobless unless --full is given. A prompt offers to initialize
+# any submodules. When the secrets store holds files for a repo, a prompt offers
+# to copy each one.
 #
 #   workspace clone web-app
 #   workspace clone other-org/web-app
@@ -60,6 +61,7 @@ export def main [
     if $parsed.ref != null {
       checkout-ref $target $parsed.ref
     }
+    offer-submodules $target $full
     offer-secrets $target
   }
 }
@@ -73,6 +75,33 @@ def checkout-ref [repo: path, ref: string]: nothing -> nothing {
     print $"(ansi green)checkout ($value)(ansi reset)"
     ^git -C $repo checkout $value
   }
+}
+
+# Runs after any checkout, as the checked-out `.gitmodules` decides which
+# submodules exist. No depth limit, as a pin can be far from its branch tip.
+def offer-submodules [repo: path, full: bool]: nothing -> nothing {
+  let paths = (uninitialized-submodules $repo)
+  if ($paths | is-empty) { return }
+  print $"(ansi purple_bold)Submodules:(ansi reset)"
+  $paths | each {|p| print $"  ($p)" } | ignore
+  let count = ($paths | length)
+  let accept = (workbench-config).non-interactive.submodules
+  let yes = (confirm-prompt $"Initialize ($count) submodules?"
+    --default-yes
+    --accept-non-interactive=$accept)
+  if not $yes { return }
+  let filter = if $full { [] } else { [--filter=blob:none] }
+  ^git -C $repo submodule update --init --recursive ...$filter
+}
+
+# `git submodule status` marks an uninitialized submodule with a leading `-`.
+def uninitialized-submodules [repo: path]: nothing -> list<string> {
+  let out = (^git -C $repo submodule status | complete)
+  if $out.exit_code != 0 { return [] }
+  $out.stdout
+  | lines
+  | where {|l| $l | str starts-with "-" }
+  | each {|l| $l | split row " " | get 1 }
 }
 
 const CLONE_HISTORY_WINDOW = 90day
