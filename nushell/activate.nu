@@ -1,5 +1,3 @@
-# Sourced by `mise run shell`.
-
 const MOD = path self | path dirname | path dirname | path join "mod.nu"
 
 overlay use $MOD as workspace

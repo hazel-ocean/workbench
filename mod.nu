@@ -1,6 +1,6 @@
 # Workspaces overlay entry point.
 #
 #   overlay use mod.nu as workspace
-#   mise run shell
+#   source nushell/activate.nu
 
 export module nushell/workspace

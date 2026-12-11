@@ -7,15 +7,15 @@ A *workspace* is a subdirectory of the workspaces root (defaults to
 `./workspaces/`), or a directory listed in `extra-workspace-dirs`;
 a *repo* is a `.git`-containing subdirectory of a workspace.
 
-Requires [`mise`](https://mise.jdx.dev) and [`gh`](https://cli.github.com);
-`mise` will install Nushell on first run.
+Requires [Nushell](https://www.nushell.sh) and [`gh`](https://cli.github.com).
 
 ## Getting started
 
 ```sh
+brew bundle
 mkdir -p ~/.config/workbench
 cp config.example.toml ~/.config/workbench/config.toml   # then set your default GitHub org
-mise run shell          # Nushell with the overlay loaded
+nu --execute "source nushell/activate.nu"   # Nushell with the overlay loaded
 ```
 
 Or load by hand:
